@@ -1,6 +1,6 @@
 'use server';
 /**
- * @fileOverview A flow to generate multiple-choice questions from a PDF document.
+ * @fileOverview A flow to generate a specific number of multiple-choice questions from a PDF document.
  *
  * - generateMcqsFromPdf - A function that handles the MCQ generation process from a PDF.
  * - GenerateMcqsFromPdfInput - The input type for the generateMcqsFromPdf function.
@@ -8,7 +8,7 @@
  */
 
 import { ai } from '@/ai/genkit';
-import { z } from 'genkit';
+import { z } from 'zod';
 import pdf from 'pdf-parse';
 
 // 1. Input Schema for the Flow
@@ -18,6 +18,7 @@ const GenerateMcqsFromPdfInputSchema = z.object({
     .describe(
       "A PDF document, as a data URI that must include a MIME type and use Base64 encoding. Expected format: 'data:application/pdf;base64,<encoded_data>'."
     ),
+  count: z.number().min(10).max(100).default(20).describe('The number of questions to generate.'),
 });
 export type GenerateMcqsFromPdfInput = z.infer<typeof GenerateMcqsFromPdfInputSchema>;
 
@@ -29,7 +30,7 @@ const McqItemSchema = z.object({
 });
 
 const GenerateMcqsFromPdfOutputSchema = z.object({
-  questions: z.array(McqItemSchema).min(10).describe('A collection of generated multiple-choice questions.'),
+  questions: z.array(McqItemSchema).describe('A collection of generated multiple-choice questions.'),
 });
 export type GenerateMcqsFromPdfOutput = z.infer<typeof GenerateMcqsFromPdfOutputSchema>;
 
@@ -54,7 +55,6 @@ const extractPdfTextTool = ai.defineTool(
       const data = await pdf(pdfBuffer);
       return data.text;
     } catch (error: any) {
-      console.error('Error extracting text from PDF:', error);
       throw new Error(`Failed to extract text from PDF: ${error.message}`);
     }
   }
@@ -63,18 +63,16 @@ const extractPdfTextTool = ai.defineTool(
 // 4. Prompt for MCQ Generation
 const generateMcqsPrompt = ai.definePrompt({
   name: 'generateMcqsPrompt',
-  input: { schema: z.object({ extractedText: z.string() }) },
+  input: { schema: z.object({ extractedText: z.string(), count: z.number() }) },
   output: { schema: GenerateMcqsFromPdfOutputSchema },
-  prompt: `You are an expert educator and question designer. Your task is to generate 100 multiple-choice questions (MCQs) from the provided text.
+  prompt: `You are an expert educator. Your task is to generate exactly {{count}} multiple-choice questions (MCQs) from the provided text.
 
-Here are the rules you must follow:
-1. Attempt to generate 100 multiple-choice questions based on the key concepts in the text.
-2. Each question must have exactly four distinct answer options.
-3. Only one of the options must be the correct answer.
-4. The correct answer must be explicitly stated in the 'answer' field, and it must exactly match one of the options.
-5. Focus on important details, facts, and concepts from the provided text to create comprehensive and relevant questions.
+Rules:
+1. Generate exactly {{count}} questions.
+2. Each question must have exactly four distinct options.
+3. The 'answer' field must exactly match one of the options.
+4. Focus on core concepts and important details.
 
-Here is the text from which to generate the questions:
 TEXT:
 {{{extractedText}}}`,
 });
@@ -87,20 +85,16 @@ const generateMcqsFromPdfFlow = ai.defineFlow(
     outputSchema: GenerateMcqsFromPdfOutputSchema,
   },
   async (input) => {
-    // 1. Extract text from the PDF using the tool
-    const extractedText = await extractPdfTextTool(input);
-
-    // 2. Generate MCQs using the prompt with the extracted text
-    const { output } = await generateMcqsPrompt({ extractedText });
+    const extractedText = await extractPdfTextTool({ pdfDataUri: input.pdfDataUri });
+    const { output } = await generateMcqsPrompt({ extractedText, count: input.count });
 
     if (!output) {
-      throw new Error('Failed to generate MCQs: No output received from the model.');
+      throw new Error('Failed to generate MCQs: No output received.');
     }
     return output;
   }
 );
 
-// Wrapper function to be exported
 export async function generateMcqsFromPdf(
   input: GenerateMcqsFromPdfInput
 ): Promise<GenerateMcqsFromPdfOutput> {

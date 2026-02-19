@@ -9,7 +9,7 @@
 
 import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
-import * as pdfParse from 'pdf-parse';
+import pdf from 'pdf-parse';
 
 // 1. Input Schema for the Flow
 const GenerateMcqsFromPdfInputSchema = z.object({
@@ -29,7 +29,7 @@ const McqItemSchema = z.object({
 });
 
 const GenerateMcqsFromPdfOutputSchema = z.object({
-  questions: z.array(McqItemSchema).min(100).max(100).describe('Exactly 100 generated multiple-choice questions.'),
+  questions: z.array(McqItemSchema).min(10).describe('A collection of generated multiple-choice questions.'),
 });
 export type GenerateMcqsFromPdfOutput = z.infer<typeof GenerateMcqsFromPdfOutputSchema>;
 
@@ -46,12 +46,12 @@ const extractPdfTextTool = ai.defineTool(
   async (input) => {
     try {
       const parts = input.pdfDataUri.split(',');
-      if (parts.length !== 2 || !parts[0].startsWith('data:application/pdf;base64')) {
+      if (parts.length !== 2 || !parts[0].includes('application/pdf')) {
         throw new Error('Invalid PDF data URI format.');
       }
       const base64Content = parts[1];
       const pdfBuffer = Buffer.from(base64Content, 'base64');
-      const data = await pdfParse(pdfBuffer);
+      const data = await pdf(pdfBuffer);
       return data.text;
     } catch (error: any) {
       console.error('Error extracting text from PDF:', error);
@@ -68,15 +68,11 @@ const generateMcqsPrompt = ai.definePrompt({
   prompt: `You are an expert educator and question designer. Your task is to generate 100 multiple-choice questions (MCQs) from the provided text.
 
 Here are the rules you must follow:
-1. Generate exactly 100 multiple-choice questions.
-2. Each question must have four distinct answer options.
+1. Attempt to generate 100 multiple-choice questions based on the key concepts in the text.
+2. Each question must have exactly four distinct answer options.
 3. Only one of the options must be the correct answer.
 4. The correct answer must be explicitly stated in the 'answer' field, and it must exactly match one of the options.
 5. Focus on important details, facts, and concepts from the provided text to create comprehensive and relevant questions.
-6. The output must be a valid JSON object matching the following schema:
-\`\`\`json
-{{{jsonSchema GenerateMcqsFromPdfOutputSchema}}}
-\`\`\`
 
 Here is the text from which to generate the questions:
 TEXT:

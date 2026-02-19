@@ -58,8 +58,9 @@ const extractPdfTextTool = ai.defineTool(
         throw new Error('The PDF appears to be empty or contains no readable text.');
       }
       
-      // Limit text to a reasonable size to avoid context issues while still being thorough
-      return data.text.substring(0, 30000); 
+      // Increased limit to 200,000 characters to support significantly larger documents
+      // Gemini 1.5 Flash has a massive context window that can easily handle this.
+      return data.text.substring(0, 200000); 
     } catch (error: any) {
       throw new Error(`PDF Extraction Error: ${error.message}`);
     }
@@ -77,11 +78,11 @@ const generateMcqsPrompt = ai.definePrompt({
   prompt: `You are an expert academic examiner. Your task is to generate exactly {{count}} high-quality multiple-choice questions (MCQs) based on the provided text.
 
 Rules:
-1. Generate exactly {{count}} questions. No more, no less.
-2. Each question must have exactly four distinct, plausible options (distractors).
+1. Generate exactly {{count}} questions.
+2. Each question must have exactly four distinct, plausible options.
 3. The 'answer' field must be an exact string match for one of the items in the 'options' array.
-4. Ensure the questions cover a broad range of topics from the text, focusing on core concepts, definitions, and logical conclusions.
-5. Do not include meta-references like "According to the text".
+4. Ensure the questions cover the entire span of the text provided, from beginning to end, focusing on core concepts and complex relationships.
+5. If the text is long, synthesize questions that require connecting information from different sections.
 
 TEXT:
 {{{extractedText}}}`,

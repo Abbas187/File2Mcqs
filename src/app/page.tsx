@@ -92,7 +92,7 @@ export default function McqGeneratorPage() {
                 Next-Gen Learning
               </div>
               <h2 className="text-4xl md:text-6xl font-black mb-6 tracking-tight leading-[1.1]">
-                Turn your PDF into <br />
+                <span className="text-secondary">Turn your PDF into</span> <br />
                 <span className="text-primary italic">Interactive Tests</span>
               </h2>
               <p className="text-lg text-muted-foreground max-w-2xl mx-auto">

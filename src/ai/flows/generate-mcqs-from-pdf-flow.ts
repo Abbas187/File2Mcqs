@@ -8,7 +8,7 @@
  */
 
 import { ai } from '@/ai/genkit';
-import { z } from 'zod';
+import { z } from 'genkit';
 import pdf from 'pdf-parse';
 
 // 1. Input Schema for the Flow
@@ -40,7 +40,7 @@ const extractPdfTextTool = ai.defineTool(
     name: 'extractPdfText',
     description: 'Extracts text content from a base64-encoded PDF data URI.',
     inputSchema: z.object({
-      pdfDataUri: z.string().describe("A PDF document, as a data URI that must include a MIME type and use Base64 encoding. Expected format: 'data:application/pdf;base64,<encoded_data>'."),
+      pdfDataUri: z.string().describe("A PDF document, as a data URI that must include a MIME type and use Base64 encoding."),
     }),
     outputSchema: z.string().describe('The extracted text content from the PDF.'),
   },
@@ -48,14 +48,20 @@ const extractPdfTextTool = ai.defineTool(
     try {
       const parts = input.pdfDataUri.split(',');
       if (parts.length !== 2 || !parts[0].includes('application/pdf')) {
-        throw new Error('Invalid PDF data URI format.');
+        throw new Error('Invalid PDF format. Please upload a valid PDF file.');
       }
       const base64Content = parts[1];
       const pdfBuffer = Buffer.from(base64Content, 'base64');
       const data = await pdf(pdfBuffer);
-      return data.text;
+      
+      if (!data.text || data.text.trim().length === 0) {
+        throw new Error('The PDF appears to be empty or contains no readable text.');
+      }
+      
+      // Limit text to a reasonable size to avoid context issues while still being thorough
+      return data.text.substring(0, 30000); 
     } catch (error: any) {
-      throw new Error(`Failed to extract text from PDF: ${error.message}`);
+      throw new Error(`PDF Extraction Error: ${error.message}`);
     }
   }
 );
@@ -65,13 +71,17 @@ const generateMcqsPrompt = ai.definePrompt({
   name: 'generateMcqsPrompt',
   input: { schema: z.object({ extractedText: z.string(), count: z.number() }) },
   output: { schema: GenerateMcqsFromPdfOutputSchema },
-  prompt: `You are an expert educator. Your task is to generate exactly {{count}} multiple-choice questions (MCQs) from the provided text.
+  config: {
+    temperature: 0.7,
+  },
+  prompt: `You are an expert academic examiner. Your task is to generate exactly {{count}} high-quality multiple-choice questions (MCQs) based on the provided text.
 
 Rules:
-1. Generate exactly {{count}} questions.
-2. Each question must have exactly four distinct options.
-3. The 'answer' field must exactly match one of the options.
-4. Focus on core concepts and important details.
+1. Generate exactly {{count}} questions. No more, no less.
+2. Each question must have exactly four distinct, plausible options (distractors).
+3. The 'answer' field must be an exact string match for one of the items in the 'options' array.
+4. Ensure the questions cover a broad range of topics from the text, focusing on core concepts, definitions, and logical conclusions.
+5. Do not include meta-references like "According to the text".
 
 TEXT:
 {{{extractedText}}}`,
@@ -86,11 +96,16 @@ const generateMcqsFromPdfFlow = ai.defineFlow(
   },
   async (input) => {
     const extractedText = await extractPdfTextTool({ pdfDataUri: input.pdfDataUri });
-    const { output } = await generateMcqsPrompt({ extractedText, count: input.count });
+    
+    const { output } = await generateMcqsPrompt({ 
+      extractedText, 
+      count: input.count 
+    });
 
-    if (!output) {
-      throw new Error('Failed to generate MCQs: No output received.');
+    if (!output || !output.questions || output.questions.length === 0) {
+      throw new Error('The AI was unable to generate questions from this content. Try a different document.');
     }
+
     return output;
   }
 );
